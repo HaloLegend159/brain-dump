@@ -1,17 +1,14 @@
-// Paste your Firebase web app config between the braces below.
-// Until you do, the app still works, but notes stay on one device
-// and sorting is by simple keywords instead of AI.
 window.APP_CONFIG = {
   firebase: {
-    // apiKey: "...",
-    // authDomain: "...",
-    // projectId: "...",
-    // storageBucket: "...",
-    // messagingSenderId: "...",
-    // appId: "..."
+    apiKey: "AIzaSyDhL5NAKtG13lpkKseRfPPJrXqbCketIhQ",
+    authDomain: "song-rater-73a9e.firebaseapp.com",
+    projectId: "song-rater-73a9e",
+    storageBucket: "song-rater-73a9e.firebasestorage.app",
+    messagingSenderId: "760768786524",
+    appId: "1:760768786524:web:6ce3636e2e1f2c7d893699"
   },
 
-  // reCAPTCHA Enterprise site key (Firebase console > Security > App Check)
+  // Paste your reCAPTCHA site key between the quotes
   appCheckKey: "",
 
   // Tried in order. If Google retires one, the next is used.

@@ -133,12 +133,12 @@ let F = null, installEvt = null, openNote = null, ready = !CLOUD;
 const sameKind = { notes: 1, thoughts: 1 };
 function put(kind, o) {
   S[kind].set(o.id, o);
-  if (CLOUD) F.fs.setDoc(F.fs.doc(F.db, "users", S.user.uid, kind, o.id), clone(o)).catch(saveFail);
+  if (CLOUD) F.fs.setDoc(F.fs.doc(F.db, "braindump", S.user.uid, kind, o.id), clone(o)).catch(saveFail);
   else saveLocal();
 }
 function drop(kind, id) {
   S[kind].delete(id);
-  if (CLOUD) F.fs.deleteDoc(F.fs.doc(F.db, "users", S.user.uid, kind, id)).catch(saveFail);
+  if (CLOUD) F.fs.deleteDoc(F.fs.doc(F.db, "braindump", S.user.uid, kind, id)).catch(saveFail);
   else saveLocal();
 }
 function saveLocal() {
@@ -440,7 +440,7 @@ const acts = {
   move() { merge(ls.get("data", {})); ls.set("data", {}); $("dlg").close(); toast("Moved into your account") },
   async export() {
     let thoughts = [...S.thoughts.values()];
-    if (CLOUD) try { thoughts = (await F.fs.getDocs(F.fs.collection(F.db, "users", S.user.uid, "thoughts"))).docs.map(d => d.data()) } catch (e) { console.error(e) }
+    if (CLOUD) try { thoughts = (await F.fs.getDocs(F.fs.collection(F.db, "braindump", S.user.uid, "thoughts"))).docs.map(d => d.data()) } catch (e) { console.error(e) }
     const a = document.createElement("a"), d = new Date();
     a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: "brain-dump", notes: [...S.notes.values()], thoughts }, null, 1)], { type: "application/json" }));
     a.download = `brain-dump-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, 0)}-${String(d.getDate()).padStart(2, 0)}.json`;
@@ -512,7 +512,7 @@ async function startCloud() {
       if (seen.notes && seen.thoughts && !ready) { ready = true; setTimeout(sweep, 3000); $("main").scrollTop = 1e9 }
       draw();
     }, saveFail));
-    const col = k => fs.collection(F.db, "users", u.uid, k);
+    const col = k => fs.collection(F.db, "braindump", u.uid, k);
     on("notes", col("notes"));
     on("thoughts", fs.query(col("thoughts"), fs.orderBy("at", "desc"), fs.limit(300)));
   });
