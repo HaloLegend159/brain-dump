@@ -37,7 +37,7 @@ main{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolli
 body[data-tab=ask] .bar button{background:var(--yellow);color:#1a1d33}
 nav{display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav button{min-height:52px;font-weight:700;color:var(--soft)}
-nav button[aria-current=page]{color:var(--link);box-shadow:inset 0 3px var(--link)}
+#od{background:#c9252b;color:#fff;border-radius:11px;padding:1px 8px;margin-left:7px;font-size:14px;pointer-events:none}nav button[aria-current=page]{color:var(--link);box-shadow:inset 0 3px var(--link)}
 .big{padding:20vh 0 0 52px;max-width:460px}.big h2{font-size:34px}.big p{color:var(--soft)}
 /* dump: a legal pad */
 #dump{min-height:100%;background:linear-gradient(90deg,transparent 43px,#e5383b66 43px 45px,transparent 45px),repeating-linear-gradient(transparent 0 33px,var(--rule) 33px 34px)}
@@ -57,7 +57,7 @@ nav button[aria-current=page]{color:var(--link);box-shadow:inset 0 3px var(--lin
 .note span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px;font-size:16px}
 .note .x{text-decoration:line-through;color:var(--soft)}
 .soon{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-top:12px}
-.soon h2{font-size:19px}.soon div{display:flex;align-items:center;gap:10px}.soon input{width:22px;height:22px;flex:none;accent-color:var(--blue)}
+.soon h2{font-size:19px;margin:6px 0 2px}.soon summary{font-weight:700;min-height:44px;padding:10px 0;color:var(--soft);cursor:pointer}.soon div{display:flex;align-items:center;gap:10px}.soon input{width:22px;height:22px;flex:none;accent-color:var(--blue)}
 .soon button{flex:1;text-align:start;padding:8px 0;overflow-wrap:anywhere}.soon small{display:block;color:var(--soft);font-size:14px}.soon .late{color:var(--red)}
 /* ask */
 .qa{margin-bottom:26px}.qa h2{font-size:22px;margin-bottom:8px;overflow-wrap:anywhere}
@@ -77,7 +77,7 @@ dialog::backdrop{background:#0008}
 .li{display:flex;align-items:flex-start;gap:8px}.li textarea{flex:1;overflow:hidden}
 .li input{width:22px;height:22px;margin:11px 0;flex:none;accent-color:var(--blue)}.li .bd{flex:1}.li .bd textarea{width:100%;display:block}
 .li.x textarea{text-decoration:line-through;color:var(--soft)}
-.li button{width:44px;flex:none;color:var(--soft);font-size:20px}
+.li button svg{display:block;margin:auto}.li button{width:40px;flex:none;padding:0;color:var(--soft);font-size:20px}
 .sheet h3{font-size:16px;margin:18px 0 0;color:var(--soft)}.sheet summary{min-height:44px;padding:12px 0 0;margin-top:8px;font-weight:700;color:var(--soft);cursor:pointer}
 .sheet input.due{width:auto;height:auto;margin:0;padding:0 0 8px;border:0;font-size:14px;color:var(--soft);min-height:32px}
 .act{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
@@ -106,7 +106,7 @@ dialog::backdrop{background:#0008}
     <div id="ask" class="wrap" hidden></div>
   </main>
   <div class="bar" id="bar"><form id="form"><textarea id="box" rows="1"></textarea><button id="send">Send</button></form></div>
-  <nav><button data-go="dump" aria-current="page">Dump</button><button data-go="notes">Notes</button><button data-go="ask">Ask</button></nav>
+  <nav><button data-go="dump" aria-current="page">Dump</button><button data-go="notes">Notes<span id="od" aria-label="overdue" hidden></span></button><button data-go="ask">Ask</button></nav>
 </div>
 <dialog id="dlg"><div class="sheet" id="sheet"></div></dialog>
 <div id="gate" hidden><div>
@@ -237,6 +237,7 @@ ${SUBJECTS}
 - Each line must make sense by itself months from now: replace "it", "he" or "that" with the name when the notes or recent messages make it certain. Keep facts about the same thing on one line: "insurance is about 200 a month. 1200 every 6 months" is one line, not two. Separate tasks get separate lines.
 - Tidy the wording, fix typos and drop filler, but keep every fact, name, number, link and reason. Never add information, guesses or advice.
 - todo is true only for something the person has to do or buy. Facts, ideas and events are not to-dos.
+- Setting or moving a date on something already in the notes ("obv cards are due Friday", "push the garage to next week") is an "update": keep the line's text, changing only a date written in it, and put the new date in due. In an update, due is "" when the date is unchanged.
 - due: the date as YYYY-MM-DD if the line has a deadline, appointment or event date, otherwise "". Also write relative dates in the text as real dates. Never invent a date.
 - If the message only finishes, updates or removes something, filings is empty.
 
@@ -540,14 +541,18 @@ function draw() {
     $("folders").innerHTML = all.length ? ["", ...fs].map(f => `<button data-folder="${esc(f)}" aria-pressed="${f === S.folder}">${esc(f || "All")} ${f ? all.filter(n => n.folder === f).length : all.length}</button>`).join("") : "";
     $("tidy").hidden = !CLOUD || all.length < 2; $("tidy").disabled = tidying; $("tidy").textContent = tidying ? "Grouping your notes" : "Group related notes";
     const q = S.q.toLowerCase(), now = iso(new Date()), far = iso(plus(14));
-    const soon = q || S.folder ? [] : all.flatMap(n => n.lines.filter(l => l.due && !l.done && l.due <= far && (l.todo || l.due >= now)).map(l => ({ n, l }))).sort((a, b) => a.l.due < b.l.due ? -1 : a.l.due > b.l.due ? 1 : 0).slice(0, 12);
-    $("soon").innerHTML = soon.length ? `<div class="soon" style="display:block"><h2>Coming up</h2>${soon.map(({ n, l }) => `<div>${l.todo ? `<input type="checkbox" data-tick="${esc(l.id)}" data-in="${esc(n.id)}" aria-label="Done: ${esc(l.text)}">` : ""}<button data-note="${esc(n.id)}">${esc(l.text)}<small class="${l.due < now ? "late" : ""}">${esc((l.due < now ? "Overdue, " : "") + dueName(l.due))}, ${esc(n.title)}</small></button></div>`).join("")}</div>` : "";
+    const dated = q || S.folder ? [] : all.flatMap(n => n.lines.filter(l => l.due && !l.done && (l.todo || l.due >= now)).map(l => ({ n, l }))).sort((a, b) => a.l.due < b.l.due ? -1 : a.l.due > b.l.due ? 1 : 0);
+    const rows = x => x.map(({ n, l }) => `<div>${l.todo ? `<input type="checkbox" data-tick="${esc(l.id)}" data-in="${esc(n.id)}" aria-label="Done: ${esc(l.text)}">` : ""}<button data-note="${esc(n.id)}">${esc(l.text)}<small>${esc(dueName(l.due))}, ${esc(n.title)}</small></button></div>`).join("");
+    const over = dated.filter(x => x.l.due < now), next = dated.filter(x => x.l.due >= now && x.l.due <= far), later = dated.filter(x => x.l.due > far), open = $("soon").querySelector("details")?.open;
+    $("soon").innerHTML = dated.length ? `<section class="soon">${over.length ? `<h2 class="late">Overdue (${over.length})</h2>${rows(over)}` : ""}${next.length ? `<h2>Coming up</h2>${rows(next)}` : ""}${later.length ? `<details ${open || !(over.length || next.length) ? "open" : ""}><summary>Later (${later.length})</summary>${rows(later)}</details>` : ""}</section>` : "";
     const list = all.filter(n => (!S.folder || n.folder === S.folder) && (!q || (n.title + "\n" + n.lines.map(l => l.text).join("\n")).toLowerCase().includes(q))).sort((a, b) => !!b.pinned - !!a.pinned || byNew(a, b));
     $("cards").innerHTML = list.map(n => {
       const ls = q ? n.lines.filter(l => l.text.toLowerCase().includes(q)) : n.lines.filter(l => !l.done);
       return `<button class="note" data-note="${esc(n.id)}"><b>${esc(n.title)}</b><small>${n.pinned ? "Pinned, " : ""}${esc(n.folder)}, ${esc(dayName(n.updatedAt))}${n.lines.some(l => l.todo) ? ", " + (n.lines.filter(l => l.todo && !l.done).length || "none") + " left to do" : ""}</small>${(ls.length ? ls : n.lines).slice(-5).map(l => `<span class="${l.done ? "x" : ""}">${esc(l.text)}</span>`).join("")}</button>`;
     }).join("") || `<p>${all.length ? "No notes match." : "No notes yet. Send something from Dump and it shows up here."}</p>`;
   }
+  const od = [...S.notes.values()].reduce((c, n) => c + n.lines.filter(l => l.todo && !l.done && l.due && l.due < iso(new Date())).length, 0);
+  $("od").textContent = od || ""; $("od").hidden = !od;
   if (S.tab === "ask") $("ask").innerHTML = `<div class="chips">${["What do I still need to do?", "What's coming up?", "What did I finish lately?", "Catch me up on this week"].map(q => `<button data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>` + (S.qa.map(x => `<div class="qa"><h2>${esc(x.q)}</h2>${x.wait ? `<p class="wait">Looking through your notes</p>` : `<p>${esc(x.a)}</p>${x.err ? `<button class="txt" data-again="${esc(x.id)}">Try again</button>` : ""}<div class="src">${(x.src || []).filter(i => S.notes.has(i)).map(i => `<button data-note="${esc(i)}">${esc(S.notes.get(i).title)}</button>`).join("")}</div>`}</div>`).join("")
     || `<div class="big" style="padding:8vh 0 0"><h2>Ask your notes</h2><p>"What did I still need to buy?" or "What were my ideas last week?" Nothing you type here gets saved as a note.</p></div>`);
   if (openNote && !S.notes.has(openNote)) $("dlg").close();
@@ -582,7 +587,7 @@ const top = t => `<div class="row"><h2>${esc(t)}</h2><button class="txt" data-cl
 /* redraw an open note only when it changed somewhere else, never under a finger tapping Done */
 let shown = "";
 const sig = n => JSON.stringify([n.title, n.folder, !!n.pinned, n.lines.map(l => [l.id, l.text, !!l.done, !!l.todo, l.due || ""])]);
-const row = l => `<div class="li ${l.done ? "x" : ""}" data-l="${esc(l.id)}">${l.todo ? `<input type="checkbox" ${l.done ? "checked" : ""} aria-label="Done">` : ""}<div class="bd"><textarea rows="1" aria-label="Line">${esc(l.text)}</textarea>${l.due ? `<input type="date" class="due" value="${esc(l.due)}" aria-label="Date">` : ""}</div><button data-del aria-label="Delete line">&times;</button></div>`;
+const row = l => `<div class="li ${l.done ? "x" : ""}" data-l="${esc(l.id)}">${l.todo ? `<input type="checkbox" ${l.done ? "checked" : ""} aria-label="Done">` : ""}<div class="bd"><textarea rows="1" aria-label="Line">${esc(l.text)}</textarea><input type="date" class="due" value="${esc(l.due || "")}" aria-label="Due date" ${l.due ? "" : "hidden"}></div>${l.done ? "" : `<button data-date aria-label="Set due date"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2.5" y="4" width="15" height="13.5" rx="2.5"/><path d="M2.5 8.5h15M6.5 2v3.5M13.5 2v3.5"/></svg></button>`}<button data-del aria-label="Delete line">&times;</button></div>`;
 function sections(n) {
   const todo = n.lines.filter(l => l.todo && !l.done).sort((a, b) => (a.due || "9") < (b.due || "9") ? -1 : (a.due || "9") > (b.due || "9") ? 1 : 0), info = n.lines.filter(l => !l.todo), done = n.lines.filter(l => l.todo && l.done);
   const two = (todo.length || done.length) && info.length;
@@ -605,7 +610,7 @@ $("sheet").addEventListener("change", e => {
   const v = e.target.value?.trim(), li = e.target.closest(".li");
   if (e.target.id === "nt") edit(n => { n.title = v || "Untitled"; n.named = true });
   else if (e.target.id === "nf") edit(n => n.folder = v || "Journal");
-  else if (li) edit(n => { const l = n.lines.find(l => l.id === li.dataset.l); if (!l) return; if (e.target.type === "date") l.due = okDate(v); else if (e.target.type === "checkbox") { l.done = e.target.checked; l.doneAt = l.done ? Date.now() : 0; li.classList.toggle("x", l.done) } else if (v) l.text = v; else e.target.value = l.text });
+  else if (li) edit(n => { const l = n.lines.find(l => l.id === li.dataset.l); if (!l) return; if (e.target.type === "date") { l.due = okDate(v); e.target.hidden = !l.due } else if (e.target.type === "checkbox") { l.done = e.target.checked; l.doneAt = l.done ? Date.now() : 0; li.classList.toggle("x", l.done) } else if (v) l.text = v; else e.target.value = l.text });
   draw();
 });
 $("sheet").addEventListener("toggle", fit, true);
@@ -622,6 +627,7 @@ $("sheet").addEventListener("click", async e => {
   if (d.act) return acts[d.act](d.id);
   if (!openNote) return;
   const old = clone(S.notes.get(openNote)), back = () => { put("notes", old); draw() };
+  if ("date" in d) { const i = b.closest(".li").querySelector(".due"); i.hidden = false; i.focus(); try { i.showPicker() } catch {} return }
   if ("del" in d) { edit(n => n.lines = n.lines.filter(l => l.id !== b.closest(".li").dataset.l)); noteSheet(openNote); toast("Line deleted", back) }
   if ("pin" in d) { edit(n => n.pinned = !n.pinned); noteSheet(openNote) }
   if ("boxes" in d) { const on = !old.lines.some(l => l.todo); edit(n => n.lines.forEach(l => { l.todo = on; if (!on) l.done = false })); noteSheet(openNote) }
@@ -697,7 +703,7 @@ $("soon").addEventListener("change", e => {
 $("find").addEventListener("input", e => { S.q = e.target.value.trim(); draw() });
 $("set").onclick = settings;
 $("tidy").onclick = tidy;
-document.querySelector("nav").addEventListener("click", e => e.target.dataset.go && go(e.target.dataset.go));
+document.querySelector("nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) go(b.dataset.go) });
 $("main").addEventListener("click", e => {
   const d = e.target.closest("button")?.dataset; if (!d) return;
   if (d.note) noteSheet(d.note);
