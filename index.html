@@ -71,7 +71,7 @@ dialog::backdrop{background:#0008}
 .sheet h2{font-size:24px}
 .sheet input:not([type=checkbox]),.sheet textarea{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:9px 0;resize:none}
 #nt{font-size:26px;font-weight:800;line-height:1.15}
-.li{display:flex;align-items:flex-start;gap:8px}.li textarea{flex:1;field-sizing:content}
+.li{display:flex;align-items:flex-start;gap:8px}.li textarea{flex:1;overflow:hidden}
 .li input{width:22px;height:22px;margin:11px 0;flex:none;accent-color:var(--blue)}
 .li.x textarea{text-decoration:line-through;color:var(--soft)}
 .li button{width:44px;flex:none;color:var(--soft);font-size:20px}
@@ -195,7 +195,7 @@ const SUBJECTS = `- Each note is ONE running list about ONE subject: a specific 
 function aiSort(t) {
   const Sc = F.ai.Schema;
   const notes = [...S.notes.values()].sort(byNew).slice(0, 150)
-    .map(n => ({ id: n.id, title: n.title, folder: n.folder, locked: !!(n.named || n.pinned), lastLines: n.lines.filter(l => l.from !== t.id).slice(-3).map(l => l.text.slice(0, 90)) })).filter(n => n.lastLines.length);
+    .map(n => ({ id: n.id, title: n.title, folder: n.folder, locked: !!(n.named || n.pinned), alreadyThere: n.lines.filter(l => l.from !== t.id).slice(-3).map(l => l.text.slice(0, 90)) })).filter(n => n.alreadyThere.length);
   const recent = [...S.thoughts.values()].filter(x => x.at < t.at && t.at - x.at < 18e5).sort((a, b) => a.at - b.at).slice(-4)
     .map(x => ({ text: x.text.slice(0, 500), filedIn: (x.noteIds || []).map(i => S.notes.get(i)?.title).filter(Boolean) }));
   return callAI(`You organize one person's stream-of-consciousness messages into tidy notes. Today is ${today()}.
@@ -206,6 +206,8 @@ ${SUBJECTS}
 - If a note for the subject exists, use its id as noteId. Otherwise use noteId "".
 - title: the subject's name. For an existing note, repeat its title, unless it is too narrow for the subject ("Tesla insurance quote" becomes "Tesla"). Never change the title of a locked note.
 - absorb: ids of any OTHER existing notes about this same subject, so they get combined into this one. Usually empty. Never list a locked note.
+- Lines come ONLY from the NEW MESSAGE. alreadyThere shows what a note holds now; never repeat any of it.
+- Each line must make sense by itself. Keep facts about the same thing on one line: "insurance is about 200 a month. 1200 every 6 months" is one line, not two. Separate tasks get separate lines.
 - Lines: tidy the wording and drop filler, but keep every fact, name, number, link and the person's own voice. Never add information or advice.
 - todo is true only for something the person has to do or buy.
 - Turn relative dates such as "tomorrow" into real dates.
@@ -250,16 +252,27 @@ function untouched(t) {
   const l = [...S.notes.values()].flatMap(n => n.lines.filter(l => l.from === t.id));
   return l.length === t.draft && l.every(l => l.raw === l.text && !l.done);
 }
+const norm = x => (x.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join(" ");
+/* same words twice in one note: keep the first. A finished line doesn't block adding the same thing again. */
+function dedupe(lines) {
+  const seen = new Set();
+  return lines.filter(l => { const k = norm(l.text) + (l.done ? "|done" : ""); if (!norm(l.text)) return true; if (seen.has(k)) return false; seen.add(k); return true });
+}
+/* drop lines the AI copied from existing notes instead of from the message */
+function ownLines(t, filings) {
+  const have = new Set([...S.notes.values()].flatMap(n => n.lines.filter(l => l.from !== t.id).map(l => norm(l.text)))), msg = norm(t.text);
+  return (filings || []).map(f => ({ ...f, lines: (f.lines || []).filter(l => l.text?.trim() && (!have.has(norm(l.text)) || msg.includes(norm(l.text)))) }));
+}
 function file(t, filings, draft) {
   const ids = [], now = Date.now();
   let k = 0;
-  for (const f of filings || []) {
+  for (const f of ownLines(t, filings)) {
     const lines = (f.lines || []).filter(l => l.text?.trim()).map(l => ({ id: t.id + "-" + k++, text: l.text.trim(), todo: !!l.todo, done: false, at: t.at, from: t.id, ...(draft && { raw: l.text.trim() }) }));
     if (!lines.length) continue;
     const old = S.notes.get(f.noteId);
     const n = old ? clone(old) : { id: uid(), title: f.title?.trim() || "Untitled", folder: f.folder?.trim() || "Journal", lines: [], pinned: false, createdAt: now };
     if (old && !draft && CLOUD && !old.named && !old.pinned && !GENERAL.test(old.title) && f.title?.trim()) { n.title = f.title.trim(); n.folder = f.folder?.trim() || n.folder }
-    n.lines.push(...lines); n.updatedAt = now;
+    n.lines = dedupe([...n.lines, ...lines]); n.updatedAt = now;
     put("notes", n);
     absorb(n.id, f.absorb);
     if (!ids.includes(n.id)) ids.push(n.id);
@@ -274,7 +287,7 @@ function absorb(id, from) {
   if (!gone.length) return;
   const n = clone(S.notes.get(id));
   for (const i of gone) { n.lines.push(...clone(S.notes.get(i).lines)); n.updatedAt = Math.max(n.updatedAt, S.notes.get(i).updatedAt) }
-  n.lines.sort((a, b) => a.at - b.at);
+  n.lines.sort((a, b) => a.at - b.at); n.lines = dedupe(n.lines);
   put("notes", n);
   gone.forEach(i => drop("notes", i));
   for (const t of [...S.thoughts.values()]) if (t.noteIds?.some(i => gone.includes(i)))
@@ -336,7 +349,7 @@ function sort(id) {
         if (!untouched(t)) return put("thoughts", { ...t, draft: 0 });
         unfile(id);
       }
-      file(t, filings);
+      file(t, ownLines(t, filings).some(f => f.lines.length) ? filings : guess(t) || basicSort(t));
     } catch (e) { console.error(e); if (who === S.user?.uid) quick(basicSort(first)) }
     finally { clearTimeout(late); S.busy.delete(id); draw() }
   });
@@ -366,6 +379,11 @@ function unfile(id) {
     c.lines.length ? put("notes", c) : drop("notes", c.id);
   }
   return () => { before.forEach(n => put("notes", n)); put("thoughts", t); draw() };
+}
+
+/* clear out exact copies left by the earlier version */
+function tidyCopies() {
+  for (const n of [...S.notes.values()]) { const l = dedupe(n.lines); if (l.length < n.lines.length) put("notes", { ...clone(n), lines: clone(l) }) }
 }
 
 /* ---------- asking ---------- */
@@ -489,7 +507,7 @@ function noteSheet(id) {
   <div class="act"><button data-pin>${n.pinned ? "Unpin" : "Pin to top"}</button><button data-boxes>${n.lines.some(l => l.todo) ? "Remove checkboxes" : "Add checkboxes"}</button><button data-copy>Copy</button><button data-trash class="bad">Delete note</button></div>`);
   fit();
 }
-const fit = () => document.querySelectorAll(".li textarea").forEach(a => { a.style.height = "auto"; a.style.height = a.scrollHeight + "px" });
+const fit = () => document.querySelectorAll(".li textarea").forEach(a => { a.style.height = "auto"; a.style.height = a.scrollHeight + a.offsetHeight - a.clientHeight + "px" });
 function edit(fn, touch) { const n = clone(S.notes.get(openNote)); fn(n); if (touch) n.updatedAt = Date.now(); shown = sig(n); put("notes", n) }
 $("sheet").addEventListener("change", e => {
   if (e.target.id === "imp") return importFile(e.target.files[0]);
@@ -619,7 +637,7 @@ async function startCloud() {
     const seen = {};
     const on = (k, q) => stop.push(fs.onSnapshot(q, s => {
       S[k] = new Map(s.docs.map(d => [d.id, d.data()])); seen[k] = 1;
-      if (seen.notes && seen.thoughts && !ready) { ready = true; setTimeout(sweep, 3000); $("main").scrollTop = 1e9 }
+      if (seen.notes && seen.thoughts && !ready) { ready = true; setTimeout(() => { if (ready && navigator.onLine) tidyCopies(); sweep() }, 3000); $("main").scrollTop = 1e9 }
       draw();
     }, saveFail));
     const col = k => fs.collection(F.db, "braindump", u.uid, k);
